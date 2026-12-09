@@ -56,6 +56,8 @@ final class Config
       'postMatchRetryMinutes' => $envInt('SPORTS_POST_MATCH_RETRY_MINUTES', 30),
       'httpTimeoutMs' => $envInt('SPORTS_HTTP_TIMEOUT_MS', 25000),
       'httpRetries' => $envInt('SPORTS_HTTP_RETRIES', 3),
+      /** Optional HTTP(S) proxy for outbound scrapes (useful when LPF blocks VPS IPs). */
+      'httpProxy' => $env('SPORTS_HTTP_PROXY', null),
       'scrapeSecret' => $env('SPORTS_SCRAPE_SECRET', '') ?? '',
       'cacheVersion' => 1,
       'youtubeChannelId' => $env('YOUTUBE_CHANNEL_ID', 'UCi2IlvYLslcXVP8CsghOHMg') ?? 'UCi2IlvYLslcXVP8CsghOHMg',
@@ -183,6 +185,15 @@ final class Config
   public static function httpRetries(): int
   {
     return (int) self::$values['httpRetries'];
+  }
+
+  public static function httpProxy(): ?string
+  {
+    $proxy = self::$values['httpProxy'] ?? null;
+    if (!is_string($proxy) || trim($proxy) === '') {
+      return null;
+    }
+    return trim($proxy);
   }
 
   public static function scrapeSecret(): string

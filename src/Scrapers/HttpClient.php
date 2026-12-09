@@ -8,9 +8,11 @@ use RedXerecista\Sports\Config;
 
 final class HttpClient
 {
-  private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+  private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   private static ?string $rfafJsession = null;
+
+  private static ?string $lpfCookieFile = null;
 
   /**
    * @param array<string, string> $headers
@@ -106,17 +108,129 @@ final class HttpClient
     return $jsession;
   }
 
+  /**
+   * Browser-like headers for La Preferente (WAF often blocks bare clients / VPS IPs).
+   *
+   * @return array<string, string>
+   */
+  private static function laPreferenteBrowserHeaders(string $referer = 'https://www.lapreferente.com/'): array
+  {
+    return [
+      'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+      'Accept-Language' => 'es-ES,es;q=0.9,en;q=0.8',
+      'Cache-Control' => 'no-cache',
+      'Pragma' => 'no-cache',
+      'Referer' => $referer,
+      'Sec-Ch-Ua' => '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+      'Sec-Ch-Ua-Mobile' => '?0',
+      'Sec-Ch-Ua-Platform' => '"Windows"',
+      'Sec-Fetch-Dest' => 'document',
+      'Sec-Fetch-Mode' => 'navigate',
+      'Sec-Fetch-Site' => 'same-origin',
+      'Sec-Fetch-User' => '?1',
+      'Upgrade-Insecure-Requests' => '1',
+    ];
+  }
+
+  private static function laPreferenteCookieFile(): string
+  {
+    if (self::$lpfCookieFile !== null) {
+      return self::$lpfCookieFile;
+    }
+
+    $dir = Config::cacheDir();
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+      throw new \RuntimeException('Unable to create cache dir for LPF cookies');
+    }
+
+    self::$lpfCookieFile = $dir . '/lpf-cookies.txt';
+    return self::$lpfCookieFile;
+  }
+
+  /**
+   * Warm homepage cookies, then fetch the team page with a shared cookie jar.
+   */
   public static function fetchLaPreferenteHtml(string $url): string
   {
-    $buffer = self::fetchBuffer($url, [
-      'Accept' => 'text/html,application/xhtml+xml',
-      'Referer' => 'https://www.lapreferente.com/',
-    ]);
-    $html = mb_convert_encoding($buffer, 'UTF-8', 'ISO-8859-1');
-    if (strlen($html) < 500 || !preg_match('/lapreferente/i', $html)) {
-      throw new \RuntimeException('La Preferente returned an unexpected HTML payload');
+    $cookieFile = self::laPreferenteCookieFile();
+    $proxy = Config::httpProxy();
+
+    // Soft bootstrap: ignore non-2xx on homepage (some WAFs challenge first hit).
+    try {
+      self::requestRaw(
+        'https://www.lapreferente.com/',
+        self::laPreferenteBrowserHeaders('https://www.google.com/'),
+        false,
+        true,
+        $cookieFile,
+        $proxy,
+      );
+    } catch (\Throwable) {
+      // Continue; team page may still succeed with jar + headers.
     }
-    return $html;
+
+    $lastError = null;
+    $retries = Config::httpRetries();
+    for ($attempt = 1; $attempt <= $retries; $attempt += 1) {
+      try {
+        $response = self::requestRaw(
+          $url,
+          self::laPreferenteBrowserHeaders('https://www.lapreferente.com/'),
+          true,
+          true,
+          $cookieFile,
+          $proxy,
+        );
+        $html = mb_convert_encoding($response['body'], 'UTF-8', 'ISO-8859-1');
+        if (strlen($html) < 500 || !preg_match('/lapreferente/i', $html)) {
+          throw new \RuntimeException('La Preferente returned an unexpected HTML payload');
+        }
+        return $html;
+      } catch (\Throwable $error) {
+        $lastError = $error;
+        if ($attempt < $retries) {
+          usleep(600 * $attempt * 1000);
+        }
+      }
+    }
+
+    throw $lastError instanceof \Throwable
+      ? $lastError
+      : new \RuntimeException('Failed to fetch La Preferente page ' . $url);
+  }
+
+  /**
+   * Download LPF images (crests / player photos) with the same cookie jar.
+   */
+  public static function fetchLaPreferenteBuffer(string $url): string
+  {
+    $cookieFile = self::laPreferenteCookieFile();
+    $proxy = Config::httpProxy();
+    $headers = [
+      'Accept' => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      'Accept-Language' => 'es-ES,es;q=0.9,en;q=0.8',
+      'Referer' => 'https://www.lapreferente.com/',
+      'Sec-Fetch-Dest' => 'image',
+      'Sec-Fetch-Mode' => 'no-cors',
+      'Sec-Fetch-Site' => 'same-origin',
+    ];
+
+    $lastError = null;
+    $retries = Config::httpRetries();
+    for ($attempt = 1; $attempt <= $retries; $attempt += 1) {
+      try {
+        return self::requestRaw($url, $headers, true, true, $cookieFile, $proxy)['body'];
+      } catch (\Throwable $error) {
+        $lastError = $error;
+        if ($attempt < $retries) {
+          usleep(400 * $attempt * 1000);
+        }
+      }
+    }
+
+    throw $lastError instanceof \Throwable
+      ? $lastError
+      : new \RuntimeException('Failed to fetch La Preferente asset ' . $url);
   }
 
   /**
@@ -128,13 +242,23 @@ final class HttpClient
     array $headers = [],
     bool $requireOk = true,
     bool $followRedirects = true,
+    ?string $cookieFile = null,
+    ?string $proxy = null,
   ): array {
     if (!function_exists('curl_init')) {
       throw new \RuntimeException('cURL extension is required');
     }
 
-    $headerLines = ['User-Agent: ' . self::USER_AGENT, 'Accept: */*'];
+    $merged = [
+      'User-Agent' => self::USER_AGENT,
+      'Accept' => '*/*',
+    ];
     foreach ($headers as $name => $value) {
+      $merged[$name] = $value;
+    }
+
+    $headerLines = [];
+    foreach ($merged as $name => $value) {
       $headerLines[] = $name . ': ' . $value;
     }
 
@@ -149,7 +273,7 @@ final class HttpClient
     }
 
     $timeoutSeconds = max(1, (int) ceil(Config::httpTimeoutMs() / 1000));
-    curl_setopt_array($ch, [
+    $options = [
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_HEADER => true,
       CURLOPT_FOLLOWLOCATION => $followRedirects,
@@ -163,7 +287,19 @@ final class HttpClient
       // Block file://, gopher://, etc. even if a redirect tries them.
       CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
       CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-    ]);
+    ];
+
+    if ($cookieFile !== null) {
+      $options[CURLOPT_COOKIEJAR] = $cookieFile;
+      $options[CURLOPT_COOKIEFILE] = $cookieFile;
+    }
+
+    $effectiveProxy = $proxy ?? Config::httpProxy();
+    if ($effectiveProxy !== null && $effectiveProxy !== '') {
+      $options[CURLOPT_PROXY] = $effectiveProxy;
+    }
+
+    curl_setopt_array($ch, $options);
 
     $raw = curl_exec($ch);
     if ($raw === false) {

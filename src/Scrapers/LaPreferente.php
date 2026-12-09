@@ -38,7 +38,10 @@ final class LaPreferente
     string $fileBase,
     ?string $existingHash = null,
   ): array {
-    $buffer = HttpClient::fetchBuffer($sourceUrl);
+    $host = strtolower((string) (parse_url($sourceUrl, PHP_URL_HOST) ?? ''));
+    $buffer = str_contains($host, 'lapreferente.com')
+      ? HttpClient::fetchLaPreferenteBuffer($sourceUrl)
+      : HttpClient::fetchBuffer($sourceUrl);
     $hash = Teams::contentHash($buffer);
     $ext = self::extensionFromUrl($sourceUrl);
     $fileName = $fileBase . $ext;

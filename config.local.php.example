@@ -13,6 +13,8 @@ return [
   'SPORTS_SCRAPE_INTERVAL_HOURS' => '12',
   'SPORTS_SCRAPE_INTERVAL_MATCHDAY_HOURS' => '4',
   'SPORTS_SCRAPE_SECRET' => 'change-me-to-a-long-random-token',
+  // If La Preferente returns HTTP 403 from the VPS, set an HTTP(S) proxy:
+  // 'SPORTS_HTTP_PROXY' => 'http://user:pass@proxy-host:8080',
   // 'RFAF_COD_PRIMARIA' => '1000120',
   // 'RFAF_COD_GRUPO' => '48710554',
   // 'RFAF_COD_COMPETICION' => '48465908',
