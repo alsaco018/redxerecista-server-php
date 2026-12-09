@@ -1,0 +1,8 @@
+/data/cache/*
+!/data/cache/.gitkeep
+/data/assets/badges/*
+!/data/assets/badges/.gitkeep
+/data/assets/players/*
+!/data/assets/players/.gitkeep
+/config.local.php
+.DS_Store

@@ -1,0 +1,21 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Copy to config.local.php on the server and adjust values.
+ * This file is loaded by bootstrap.php when present.
+ */
+return [
+  'SPORTS_PUBLIC_BASE_URL' => 'https://sports.redxerecista.es',
+  'SPORTS_TIMEZONE' => 'Europe/Madrid',
+  // Full scrape every 12h; every 4h on Xerez match day (driven by bin/tick.php).
+  'SPORTS_SCRAPE_INTERVAL_HOURS' => '12',
+  'SPORTS_SCRAPE_INTERVAL_MATCHDAY_HOURS' => '4',
+  'SPORTS_SCRAPE_SECRET' => 'change-me-to-a-long-random-token',
+  // 'RFAF_COD_PRIMARIA' => '1000120',
+  // 'RFAF_COD_GRUPO' => '48710554',
+  // 'RFAF_COD_COMPETICION' => '48465908',
+  // 'RFAF_COD_TEMPORADA' => '22',
+  // 'LPF_TEAM_URL' => 'https://www.lapreferente.com/E12717C26702-1/xerez-deportivo-fc',
+];
