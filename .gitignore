@@ -1,8 +1,9 @@
 /data/cache/*
 !/data/cache/.gitkeep
-/data/assets/badges/*
-!/data/assets/badges/.gitkeep
+# Keep committed crest PNGs + catalog (LPF often blocks VPS IPs).
+# Player photos remain runtime-only.
 /data/assets/players/*
 !/data/assets/players/.gitkeep
 /config.local.php
 .DS_Store
+data/cache/lpf-cookies.txt

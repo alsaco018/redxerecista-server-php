@@ -73,7 +73,9 @@ final class CacheStore
     self::ensureDataDirs();
     $file = Config::snapshotFile();
     if (!is_file($file)) {
-      self::$memorySnapshot = self::emptySnapshot();
+      $empty = self::emptySnapshot();
+      $empty['badges'] = BadgeCatalog::load();
+      self::$memorySnapshot = $empty;
       return self::$memorySnapshot;
     }
 
@@ -84,11 +86,19 @@ final class CacheStore
       }
       $parsed = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
       if (!is_array($parsed) || !isset($parsed['metadata'], $parsed['centersByJornada'])) {
-        self::$memorySnapshot = self::emptySnapshot();
+        $empty = self::emptySnapshot();
+        $empty['badges'] = BadgeCatalog::load();
+        self::$memorySnapshot = $empty;
       } else {
+        $badges = isset($parsed['badges']) && is_array($parsed['badges']) ? $parsed['badges'] : [];
+        if ($badges === []) {
+          $badges = BadgeCatalog::load();
+        } else {
+          $badges = BadgeCatalog::withPublicBase($badges);
+        }
         self::$memorySnapshot = [
           'metadata' => array_merge(self::emptyMetadata(), is_array($parsed['metadata']) ? $parsed['metadata'] : []),
-          'badges' => isset($parsed['badges']) && is_array($parsed['badges']) ? $parsed['badges'] : [],
+          'badges' => $badges,
           'centersByJornada' => is_array($parsed['centersByJornada']) ? $parsed['centersByJornada'] : [],
           'postMatchJobs' => isset($parsed['postMatchJobs']) && is_array($parsed['postMatchJobs']) ? $parsed['postMatchJobs'] : [],
           'cmpJornada' => isset($parsed['cmpJornada']) && is_array($parsed['cmpJornada'])
@@ -97,7 +107,9 @@ final class CacheStore
         ];
       }
     } catch (\Throwable) {
-      self::$memorySnapshot = self::emptySnapshot();
+      $empty = self::emptySnapshot();
+      $empty['badges'] = BadgeCatalog::load();
+      self::$memorySnapshot = $empty;
     }
 
     return self::$memorySnapshot;

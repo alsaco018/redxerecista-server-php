@@ -31,6 +31,8 @@ Backend de scraping y caché persistente para datos de fútbol. Sustituye al ser
    - `SPORTS_PUBLIC_BASE_URL=https://sports.redxerecista.es`
    - `SPORTS_SCRAPE_SECRET` (token largo aleatorio)
 4. Asegura permisos de escritura en `data/cache` y `data/assets`.
+   Los escudos del grupo van versionados en `data/assets/badges/` (+ `catalog.json`).
+   Si La Preferente responde 403 desde el VPS, el scrape RFAF sigue y reutiliza ese catálogo.
 5. Primer volcado:
 
 ```bash

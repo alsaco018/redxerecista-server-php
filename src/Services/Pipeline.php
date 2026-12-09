@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RedXerecista\Sports\Services;
 
+use RedXerecista\Sports\Cache\BadgeCatalog;
 use RedXerecista\Sports\Cache\CacheStore;
 use RedXerecista\Sports\Cache\ScrapeLock;
 use RedXerecista\Sports\Config;
@@ -120,7 +121,9 @@ final class Pipeline
 
     try {
       $rfaf = Rfaf::scrape();
-      $existingBadges = is_array($previous['badges'] ?? null) ? $previous['badges'] : [];
+      $existingBadges = BadgeCatalog::resolve(
+        is_array($previous['badges'] ?? null) ? $previous['badges'] : [],
+      );
       $previousCenters = is_array($previous['centersByJornada'] ?? null) ? $previous['centersByJornada'] : [];
 
       // VisCalendario often lags behind CmpJornada live scores — keep finished results.
