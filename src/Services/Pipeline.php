@@ -138,23 +138,28 @@ final class Pipeline
       $lpf = LaPreferente::scrapeExtras($existingBadges);
       $crestByTeamId = LaPreferente::crestMapFromBadges($lpf['badges']);
 
+      $allMatches = [];
       $allXerezMatches = [];
       foreach ($rfaf['matchesByJornada'] as $matches) {
         foreach ($matches as $match) {
+          $allMatches[] = $match;
           if (Config::isXerezName((string) $match['homeName']) || Config::isXerezName((string) $match['awayName'])) {
             $allXerezMatches[] = $match;
           }
         }
       }
       $streaks = Streaks::computeXerezStreaks($allXerezMatches);
+      // Form from finished RFAF results (not La Preferente, not HTML title scraping).
+      $formByTeam = Streaks::computeFormByTeam($allMatches);
 
       $standings = [];
       foreach ($rfaf['standings'] as $row) {
         $row['crestUrl'] = Teams::resolveCrestUrl((string) $row['name'], $crestByTeamId)
           ?? ($crestByTeamId[(string) $row['id']] ?? null)
           ?? ($row['crestUrl'] ?? null);
-        if (Config::isXerezName((string) $row['name'])) {
-          $row['form'] = $streaks['form'];
+        $computedForm = Streaks::formForTeamName($formByTeam, (string) $row['name']);
+        if ($computedForm !== []) {
+          $row['form'] = $computedForm;
         }
         $standings[] = $row;
       }
@@ -203,10 +208,13 @@ final class Pipeline
         $venueLabel = $featuredRaw['venueLabel']
           ?? (Config::isXerezName((string) $featuredRaw['homeName']) ? Config::xerez()['defaultHomeVenue'] : null);
 
-        if (Config::isXerezName((string) $featuredFixture['home']['name'])) {
-          $featuredFixture['home']['form'] = $streaks['form'];
-        } elseif (Config::isXerezName((string) $featuredFixture['away']['name'])) {
-          $featuredFixture['away']['form'] = $streaks['form'];
+        $homeForm = Streaks::formForTeamName($formByTeam, (string) $featuredFixture['home']['name']);
+        $awayForm = Streaks::formForTeamName($formByTeam, (string) $featuredFixture['away']['name']);
+        if ($homeForm !== []) {
+          $featuredFixture['home']['form'] = $homeForm;
+        }
+        if ($awayForm !== []) {
+          $featuredFixture['away']['form'] = $awayForm;
         }
 
         $featured = [

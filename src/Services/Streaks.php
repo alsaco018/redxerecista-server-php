@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RedXerecista\Sports\Services;
 
 use RedXerecista\Sports\Config;
+use RedXerecista\Sports\Utils\Teams;
 
 /**
  * Streak detection for Xerez Deportivo FC only.
@@ -89,6 +90,61 @@ final class Streaks
       'formLabel' => $formLabel,
       'results' => $results,
     ];
+  }
+
+  /**
+   * Flatten finished fixtures from every cached match-center (for form-by-team).
+   *
+   * @param array<string, mixed> $centers
+   * @return list<array<string, mixed>>
+   */
+  public static function allFinishedMatchesFromCenters(array $centers): array
+  {
+    $matches = [];
+    foreach ($centers as $key => $center) {
+      if (!is_array($center)) {
+        continue;
+      }
+      $jornada = (int) ($center['currentJornada'] ?? $key);
+      $fixtures = is_array($center['fixtures'] ?? null) ? $center['fixtures'] : [];
+      foreach ($fixtures as $fixture) {
+        if (!is_array($fixture)) {
+          continue;
+        }
+        $status = (string) ($fixture['status'] ?? '');
+        $homeScore = $fixture['homeScore'] ?? null;
+        $awayScore = $fixture['awayScore'] ?? null;
+        if ($status !== 'finished' || $homeScore === null || $awayScore === null) {
+          // Fallback: parse scoreLabel when status/scores are incomplete.
+          $scoreLabel = isset($fixture['scoreLabel']) && is_string($fixture['scoreLabel'])
+            ? $fixture['scoreLabel']
+            : '';
+          if ($scoreLabel === '' || preg_match('/(\d+)\s*-\s*(\d+)/', $scoreLabel, $m) !== 1) {
+            continue;
+          }
+          $homeScore = (int) $m[1];
+          $awayScore = (int) $m[2];
+          $status = 'finished';
+        }
+        $homeName = (string) ($fixture['home']['name'] ?? '');
+        $awayName = (string) ($fixture['away']['name'] ?? '');
+        if ($homeName === '' || $awayName === '') {
+          continue;
+        }
+        $matches[] = [
+          'jornada' => (int) ($fixture['jornada'] ?? $jornada),
+          'status' => 'finished',
+          'homeName' => $homeName,
+          'awayName' => $awayName,
+          'homeScore' => (int) $homeScore,
+          'awayScore' => (int) $awayScore,
+          'kickoffAt' => isset($fixture['kickoffAt']) && is_string($fixture['kickoffAt'])
+            ? $fixture['kickoffAt']
+            : null,
+        ];
+      }
+    }
+    return $matches;
   }
 
   /**
@@ -222,22 +278,35 @@ final class Streaks
       $goalsFor = (int) ($teamStats['goalsFor'] ?? 0);
       $goalsAgainst = (int) ($teamStats['goalsAgainst'] ?? 0);
 
+      $formByTeam = self::computeFormByTeam(self::allFinishedMatchesFromCenters($centers));
+
       foreach ($standings as $index => $row) {
-        if (!is_array($row) || !Config::isXerezName((string) ($row['name'] ?? ''))) {
+        if (!is_array($row)) {
           continue;
         }
-        $standings[$index]['form'] = $streaks['form'];
+        $name = (string) ($row['name'] ?? '');
+        $computedForm = self::formForTeamName($formByTeam, $name);
+        if ($computedForm !== []) {
+          $standings[$index]['form'] = $computedForm;
+        }
+        if (!Config::isXerezName($name)) {
+          continue;
+        }
         $points = isset($row['points']) ? (int) $row['points'] : $points;
         $goalsFor = isset($row['goalsFor']) ? (int) $row['goalsFor'] : $goalsFor;
         $goalsAgainst = isset($row['goalsAgainst']) ? (int) $row['goalsAgainst'] : $goalsAgainst;
       }
 
       if (is_array($featured)) {
-        if (Config::isXerezName((string) ($featured['home']['name'] ?? ''))) {
-          $featured['home']['form'] = $streaks['form'];
+        $homeName = (string) ($featured['home']['name'] ?? '');
+        $awayName = (string) ($featured['away']['name'] ?? '');
+        $homeForm = self::formForTeamName($formByTeam, $homeName);
+        $awayForm = self::formForTeamName($formByTeam, $awayName);
+        if ($homeForm !== []) {
+          $featured['home']['form'] = $homeForm;
         }
-        if (Config::isXerezName((string) ($featured['away']['name'] ?? ''))) {
-          $featured['away']['form'] = $streaks['form'];
+        if ($awayForm !== []) {
+          $featured['away']['form'] = $awayForm;
         }
         $featured['keyFact'] = self::buildKeyFact(
           $featured,
@@ -269,6 +338,25 @@ final class Streaks
    */
   public static function resultForXerez(array $match): ?string
   {
+    $home = (string) ($match['homeName'] ?? '');
+    $away = (string) ($match['awayName'] ?? '');
+    if (Config::isXerezName($home)) {
+      return self::resultForTeam($match, $home);
+    }
+    if (Config::isXerezName($away)) {
+      return self::resultForTeam($match, $away);
+    }
+    return null;
+  }
+
+  /**
+   * Result of a finished fixture from one club's perspective (W/D/L).
+   *
+   * @param array<string, mixed> $match
+   * @return 'W'|'D'|'L'|null
+   */
+  public static function resultForTeam(array $match, string $teamName): ?string
+  {
     if (($match['status'] ?? '') !== 'finished') {
       return null;
     }
@@ -276,22 +364,105 @@ final class Streaks
       return null;
     }
 
-    $xerezHome = Config::isXerezName((string) ($match['homeName'] ?? ''));
-    $xerezAway = Config::isXerezName((string) ($match['awayName'] ?? ''));
-    // Skip fixtures that do not involve Xerez Deportivo FC.
-    if (!$xerezHome && !$xerezAway) {
+    $home = (string) ($match['homeName'] ?? '');
+    $away = (string) ($match['awayName'] ?? '');
+    $teamKey = Teams::normalizeTeamKey($teamName);
+    $isHome = Teams::normalizeTeamKey($home) === $teamKey
+      || (Config::isXerezName($teamName) && Config::isXerezName($home));
+    $isAway = Teams::normalizeTeamKey($away) === $teamKey
+      || (Config::isXerezName($teamName) && Config::isXerezName($away));
+    if (!$isHome && !$isAway) {
       return null;
     }
 
-    // Always evaluate the score from Xerez's side (home or away).
-    $xerezScore = $xerezHome ? (int) $match['homeScore'] : (int) $match['awayScore'];
-    $rivalScore = $xerezHome ? (int) $match['awayScore'] : (int) $match['homeScore'];
-    if ($xerezScore > $rivalScore) {
+    $teamScore = $isHome ? (int) $match['homeScore'] : (int) $match['awayScore'];
+    $rivalScore = $isHome ? (int) $match['awayScore'] : (int) $match['homeScore'];
+    if ($teamScore > $rivalScore) {
       return 'W';
     }
-    if ($xerezScore < $rivalScore) {
+    if ($teamScore < $rivalScore) {
       return 'L';
     }
     return 'D';
+  }
+
+  /**
+   * Last up-to-5 results per team from finished RFAF fixtures (chronological).
+   * Prefer this over fragile HTML title scraping (Ganado/Empatado/Perdido).
+   *
+   * @param list<array<string, mixed>> $matches
+   * @return array<string, list<'W'|'D'|'L'>> keyed by stableTeamId + normalizeTeamKey
+   */
+  public static function computeFormByTeam(array $matches): array
+  {
+    $sorted = $matches;
+    usort($sorted, static function (array $a, array $b): int {
+      $jornadaCmp = ((int) ($a['jornada'] ?? 0)) <=> ((int) ($b['jornada'] ?? 0));
+      if ($jornadaCmp !== 0) {
+        return $jornadaCmp;
+      }
+      $aTime = !empty($a['kickoffAt']) ? strtotime((string) $a['kickoffAt']) : 0;
+      $bTime = !empty($b['kickoffAt']) ? strtotime((string) $b['kickoffAt']) : 0;
+      return $aTime <=> $bTime;
+    });
+
+    /** @var array<string, list<'W'|'D'|'L'>> $byId */
+    $byId = [];
+    /** @var array<string, string> $aliasToId */
+    $aliasToId = [];
+
+    foreach ($sorted as $match) {
+      foreach (['homeName', 'awayName'] as $side) {
+        $name = (string) ($match[$side] ?? '');
+        if ($name === '') {
+          continue;
+        }
+        $id = Teams::stableTeamId($name);
+        $key = Teams::normalizeTeamKey($name);
+        $aliasToId[$key] = $id;
+        $aliasToId[$id] = $id;
+
+        $result = self::resultForTeam($match, $name);
+        if ($result === null) {
+          continue;
+        }
+        if (!isset($byId[$id])) {
+          $byId[$id] = [];
+        }
+        $byId[$id][] = $result;
+      }
+    }
+
+    $out = [];
+    foreach ($byId as $id => $results) {
+      $form = array_slice($results, -5);
+      $out[$id] = $form;
+    }
+    foreach ($aliasToId as $alias => $id) {
+      if (isset($out[$id])) {
+        $out[$alias] = $out[$id];
+      }
+    }
+
+    return $out;
+  }
+
+  /**
+   * Resolve form for a club name from computeFormByTeam() map.
+   *
+   * @param array<string, list<'W'|'D'|'L'>> $formByTeam
+   * @return list<'W'|'D'|'L'>
+   */
+  public static function formForTeamName(array $formByTeam, string $teamName): array
+  {
+    $id = Teams::stableTeamId($teamName);
+    if (isset($formByTeam[$id]) && is_array($formByTeam[$id])) {
+      return array_values($formByTeam[$id]);
+    }
+    $key = Teams::normalizeTeamKey($teamName);
+    if (isset($formByTeam[$key]) && is_array($formByTeam[$key])) {
+      return array_values($formByTeam[$key]);
+    }
+    return [];
   }
 }
