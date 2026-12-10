@@ -20,4 +20,5 @@ return [
   // 'RFAF_COD_COMPETICION' => '48465908',
   // 'RFAF_COD_TEMPORADA' => '22',
   // 'LPF_TEAM_URL' => 'https://www.lapreferente.com/E12717C26702-1/xerez-deportivo-fc',
+  // 'BESOCCER_SQUAD_URL' => 'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
 ];

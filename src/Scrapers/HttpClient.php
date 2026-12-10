@@ -200,6 +200,50 @@ final class HttpClient
   }
 
   /**
+   * Browser-like GET for BeSoccer plantilla (WAF often returns 403 to bare clients).
+   */
+  public static function fetchBeSoccerHtml(string $url): string
+  {
+    $lastError = null;
+    $retries = Config::httpRetries();
+    $headers = [
+      'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'Accept-Language' => 'es-ES,es;q=0.9,en;q=0.8',
+      'Cache-Control' => 'no-cache',
+      'Pragma' => 'no-cache',
+      'Referer' => 'https://es.besoccer.com/',
+      'Sec-Ch-Ua' => '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+      'Sec-Ch-Ua-Mobile' => '?0',
+      'Sec-Ch-Ua-Platform' => '"Windows"',
+      'Sec-Fetch-Dest' => 'document',
+      'Sec-Fetch-Mode' => 'navigate',
+      'Sec-Fetch-Site' => 'same-origin',
+      'Sec-Fetch-User' => '?1',
+      'Upgrade-Insecure-Requests' => '1',
+    ];
+
+    for ($attempt = 1; $attempt <= $retries; $attempt += 1) {
+      try {
+        $response = self::requestRaw($url, $headers, true, true);
+        $html = $response['body'];
+        if (strlen($html) < 2000 || !preg_match('/team-squad|besoccer|Jugadores/i', $html)) {
+          throw new \RuntimeException('BeSoccer returned an unexpected HTML payload');
+        }
+        return $html;
+      } catch (\Throwable $error) {
+        $lastError = $error;
+        if ($attempt < $retries) {
+          usleep(600 * $attempt * 1000);
+        }
+      }
+    }
+
+    throw $lastError instanceof \Throwable
+      ? $lastError
+      : new \RuntimeException('Failed to fetch BeSoccer page ' . $url);
+  }
+
+  /**
    * Download LPF images (crests / player photos) with the same cookie jar.
    */
   public static function fetchLaPreferenteBuffer(string $url): string

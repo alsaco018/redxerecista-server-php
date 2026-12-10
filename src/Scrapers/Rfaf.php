@@ -856,118 +856,12 @@ final class Rfaf
       throw new \RuntimeException('RFAF standings table could not be parsed');
     }
 
-    usleep(350_000);
-    $pichichi = self::scrapeXerezPichichi($activeJornada);
-
     return [
       'jornadas' => $jornadas,
       'matchesByJornada' => $matchesByJornada,
       'standings' => $standings,
       'activeJornada' => $activeJornada,
-      'pichichi' => $pichichi,
     ];
-  }
-
-  /**
-   * "SAAVEDRA PEREIRA, JOAQUIN" → "Joaquin Saavedra"
-   */
-  private static function formatRfafPlayerName(string $raw): string
-  {
-    $cleaned = trim(preg_replace('/\s+/', ' ', $raw) ?? '');
-    if ($cleaned === '') {
-      return $cleaned;
-    }
-
-    $title = static function (string $value): string {
-      $parts = preg_split('/\s+/', mb_strtolower($value)) ?: [];
-      $out = [];
-      foreach ($parts as $part) {
-        if ($part === '') {
-          continue;
-        }
-        $out[] = mb_strtoupper(mb_substr($part, 0, 1)) . mb_substr($part, 1);
-      }
-      return implode(' ', $out);
-    };
-
-    $comma = mb_strpos($cleaned, ',');
-    if ($comma === false) {
-      return $title($cleaned);
-    }
-
-    $surnames = trim(mb_substr($cleaned, 0, $comma));
-    $givenParts = preg_split('/\s+/', trim(mb_substr($cleaned, $comma + 1))) ?: [];
-    $given = $givenParts[0] ?? '';
-    $surnameParts = preg_split('/\s+/', $surnames) ?: [];
-    $mainSurname = $surnameParts[0] ?? $surnames;
-
-    return trim($title($given) . ' ' . $title($mainSurname));
-  }
-
-  /**
-   * Top Xerez Deportivo FC scorer from NFG_CMP_Goleadores HTML.
-   *
-   * @return array{name: string, goals: int}|null
-   */
-  public static function parseXerezPichichi(string $html): ?array
-  {
-    $best = null;
-
-    if (!preg_match_all('/<tr[^>]*>([\s\S]*?)<\/tr>/i', $html, $rows)) {
-      return null;
-    }
-
-    foreach ($rows[1] as $rowHtml) {
-      if (!preg_match_all('/<td[^>]*>([\s\S]*?)<\/td>/i', $rowHtml, $cellMatches)) {
-        continue;
-      }
-      $cells = [];
-      foreach ($cellMatches[1] as $cellHtml) {
-        $cells[] = trim(preg_replace('/\s+/', ' ', Teams::stripTags(Teams::decodeHtmlEntities($cellHtml))) ?? '');
-      }
-      if (count($cells) < 5) {
-        continue;
-      }
-
-      $playerRaw = $cells[0] ?? '';
-      $teamRaw = $cells[1] ?? '';
-      if ($playerRaw === '' || !Config::isXerezName($teamRaw)) {
-        continue;
-      }
-
-      $goals = null;
-      if (preg_match('/<strong>\s*(\d+)\s*<\/strong>/i', $rowHtml, $strong)) {
-        $goals = (int) $strong[1];
-      } elseif (preg_match('/(\d+)/', $cells[4] ?? '', $plain)) {
-        $goals = (int) $plain[1];
-      }
-      if ($goals === null || $goals < 0) {
-        continue;
-      }
-
-      if ($best === null || $goals > $best['goals']) {
-        $best = [
-          'name' => self::formatRfafPlayerName($playerRaw),
-          'goals' => $goals,
-        ];
-      }
-    }
-
-    return $best;
-  }
-
-  /**
-   * @return array{name: string, goals: int}|null
-   */
-  public static function scrapeXerezPichichi(int $jornada): ?array
-  {
-    try {
-      $html = HttpClient::fetchRfafHtml(Config::rfafGoleadoresUrl($jornada));
-      return self::parseXerezPichichi($html);
-    } catch (\Throwable $error) {
-      error_log('[rfaf] Goleadores fetch failed for jornada=' . $jornada . ': ' . $error->getMessage());
-      return null;
-    }
   }
 
   /**

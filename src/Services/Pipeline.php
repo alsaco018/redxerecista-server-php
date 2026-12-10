@@ -8,6 +8,7 @@ use RedXerecista\Sports\Cache\BadgeCatalog;
 use RedXerecista\Sports\Cache\CacheStore;
 use RedXerecista\Sports\Cache\ScrapeLock;
 use RedXerecista\Sports\Config;
+use RedXerecista\Sports\Scrapers\BeSoccer;
 use RedXerecista\Sports\Scrapers\LaPreferente;
 use RedXerecista\Sports\Scrapers\Rfaf;
 use RedXerecista\Sports\Utils\Teams;
@@ -137,6 +138,7 @@ final class Pipeline
 
       $lpf = LaPreferente::scrapeExtras($existingBadges);
       $crestByTeamId = LaPreferente::crestMapFromBadges($lpf['badges']);
+      $beSoccer = BeSoccer::scrapeSquadExtras();
 
       $allMatches = [];
       $allXerezMatches = [];
@@ -253,25 +255,7 @@ final class Pipeline
           isset($xerezStanding['goalsAgainst']) ? (int) $xerezStanding['goalsAgainst'] : 0,
         );
 
-        $pichichi = is_array($rfaf['pichichi'] ?? null) ? $rfaf['pichichi'] : null;
-        if ($pichichi === null) {
-          $pichichi = $lpf['pichichi'];
-        }
-        if ($pichichi === null) {
-          foreach ($lpf['featuredPlayers'] as $player) {
-            if (preg_match('/goleador/i', (string) ($player['roleLabel'] ?? ''))) {
-              $goals = null;
-              if (!empty($player['statsLabel']) && preg_match('/(\d+)/', (string) $player['statsLabel'], $m)) {
-                $goals = (int) $m[1];
-              }
-              $pichichi = [
-                'name' => $player['name'] ?? null,
-                'goals' => $goals,
-              ];
-              break;
-            }
-          }
-        }
+        $pichichi = is_array($beSoccer['pichichi'] ?? null) ? $beSoccer['pichichi'] : null;
 
         $center = [
           'competitionId' => $competition['competicion'],
@@ -296,7 +280,7 @@ final class Pipeline
             'recentForm' => $streaks['form'],
             'formLabel' => $streaks['formLabel'],
             'seasonShortLabel' => $competition['seasonShortLabel'],
-            'featuredPlayers' => $lpf['featuredPlayers'],
+            'featuredPlayers' => $beSoccer['featuredPlayers'] ?? [],
           ],
         ];
 

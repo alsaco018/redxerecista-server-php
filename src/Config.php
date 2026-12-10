@@ -98,6 +98,10 @@ final class Config
           'https://www.lapreferente.com/E12717C26702-1/xerez-deportivo-fc',
         ) ?? 'https://www.lapreferente.com/E12717C26702-1/xerez-deportivo-fc',
         'laPreferenteCompetitionId' => $env('LPF_COMPETITION_ID', '26702') ?? '26702',
+        'beSoccerSquadUrl' => $env(
+          'BESOCCER_SQUAD_URL',
+          'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
+        ) ?? 'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
       ],
     ];
   }
@@ -253,11 +257,32 @@ final class Config
     return self::$values['competition'];
   }
 
-  /** @return array{displayName: string, officialName: string, defaultHomeVenue: string, laPreferenteTeamUrl: string, laPreferenteCompetitionId: string} */
+  /**
+   * @return array{
+   *   displayName: string,
+   *   officialName: string,
+   *   defaultHomeVenue: string,
+   *   laPreferenteTeamUrl: string,
+   *   laPreferenteCompetitionId: string,
+   *   beSoccerSquadUrl: string
+   * }
+   */
   public static function xerez(): array
   {
-    /** @var array{displayName: string, officialName: string, defaultHomeVenue: string, laPreferenteTeamUrl: string, laPreferenteCompetitionId: string} */
+    /** @var array{
+     *   displayName: string,
+     *   officialName: string,
+     *   defaultHomeVenue: string,
+     *   laPreferenteTeamUrl: string,
+     *   laPreferenteCompetitionId: string,
+     *   beSoccerSquadUrl: string
+     * } */
     return self::$values['xerez'];
+  }
+
+  public static function beSoccerSquadUrl(): string
+  {
+    return (string) self::xerez()['beSoccerSquadUrl'];
   }
 
   /**
@@ -313,15 +338,4 @@ final class Config
       . '&Sch_Tipo_Juego=';
   }
 
-  /** Competition scorers table (Pichichi) for the given matchday cutoff. */
-  public static function rfafGoleadoresUrl(int $jornada): string
-  {
-    $c = self::competition();
-    return 'https://www.rfaf.es/pnfg/NPcd/NFG_CMP_Goleadores'
-      . '?cod_primaria=' . rawurlencode($c['primaria'])
-      . '&CodJornada=' . $jornada
-      . '&codcompeticion=' . rawurlencode($c['competicion'])
-      . '&codtemporada=' . rawurlencode($c['temporada'])
-      . '&codgrupo=' . rawurlencode($c['grupo']);
-  }
 }
