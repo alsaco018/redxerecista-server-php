@@ -199,19 +199,26 @@ final class HttpClient
       : new \RuntimeException('Failed to fetch La Preferente page ' . $url);
   }
 
-  /**
-   * Browser-like GET for BeSoccer plantilla (WAF often returns 403 to bare clients).
-   */
-  public static function fetchBeSoccerHtml(string $url): string
+  private static function beSoccerCookieFile(): string
   {
-    $lastError = null;
-    $retries = Config::httpRetries();
-    $headers = [
+    $dir = Config::cacheDir();
+    if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+      throw new \RuntimeException('Unable to create cache dir for BeSoccer cookies');
+    }
+    return $dir . '/besoccer-cookies.txt';
+  }
+
+  /**
+   * @return array<string, string>
+   */
+  private static function beSoccerBrowserHeaders(string $referer = 'https://es.besoccer.com/'): array
+  {
+    return [
       'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'Accept-Language' => 'es-ES,es;q=0.9,en;q=0.8',
       'Cache-Control' => 'no-cache',
       'Pragma' => 'no-cache',
-      'Referer' => 'https://es.besoccer.com/',
+      'Referer' => $referer,
       'Sec-Ch-Ua' => '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
       'Sec-Ch-Ua-Mobile' => '?0',
       'Sec-Ch-Ua-Platform' => '"Windows"',
@@ -221,12 +228,43 @@ final class HttpClient
       'Sec-Fetch-User' => '?1',
       'Upgrade-Insecure-Requests' => '1',
     ];
+  }
+
+  /**
+   * Direct BeSoccer fetch (often 403 on VPS/Fastly). Uses cookie jar + optional proxy.
+   */
+  public static function fetchBeSoccerHtml(string $url): string
+  {
+    $lastError = null;
+    $retries = Config::httpRetries();
+    $cookieFile = self::beSoccerCookieFile();
+    $proxy = Config::httpProxy();
+
+    try {
+      self::requestRaw(
+        'https://es.besoccer.com/',
+        self::beSoccerBrowserHeaders('https://www.google.com/'),
+        false,
+        true,
+        $cookieFile,
+        $proxy,
+      );
+    } catch (\Throwable) {
+      // Soft bootstrap.
+    }
 
     for ($attempt = 1; $attempt <= $retries; $attempt += 1) {
       try {
-        $response = self::requestRaw($url, $headers, true, true);
+        $response = self::requestRaw(
+          $url,
+          self::beSoccerBrowserHeaders('https://es.besoccer.com/'),
+          true,
+          true,
+          $cookieFile,
+          $proxy,
+        );
         $html = $response['body'];
-        if (strlen($html) < 2000 || !preg_match('/team-squad|besoccer|Jugadores/i', $html)) {
+        if (strlen($html) < 2000 || !preg_match('/team-squad|besoccer|Jugadores|players_featured/i', $html)) {
           throw new \RuntimeException('BeSoccer returned an unexpected HTML payload');
         }
         return $html;
@@ -241,6 +279,58 @@ final class HttpClient
     throw $lastError instanceof \Throwable
       ? $lastError
       : new \RuntimeException('Failed to fetch BeSoccer page ' . $url);
+  }
+
+  /**
+   * Fetch a BeSoccer URL through the configured reader gateway (bypasses Fastly 403).
+   * Prefer http:// target URLs inside the reader prefix.
+   */
+  public static function fetchBeSoccerViaReader(
+    string $targetUrl,
+    string $returnFormat = 'markdown',
+  ): string {
+    $base = Config::beSoccerReaderBase();
+    if ($base === '') {
+      throw new \RuntimeException('BeSoccer reader base is empty');
+    }
+
+    $hostAndPath = preg_replace('#^https?://#i', '', $targetUrl) ?? $targetUrl;
+    $readerUrl = $base . ltrim($hostAndPath, '/');
+
+    $lastError = null;
+    $retries = min(2, Config::httpRetries());
+    for ($attempt = 1; $attempt <= $retries; $attempt += 1) {
+      try {
+        $response = self::requestRaw(
+          $readerUrl,
+          [
+            'Accept' => 'text/plain,text/markdown,application/json,*/*;q=0.8',
+            'Accept-Language' => 'es-ES,es;q=0.9,en;q=0.8',
+            'X-Return-Format' => $returnFormat,
+            'X-Timeout' => '60',
+          ],
+          true,
+          true,
+          null,
+          Config::httpProxy(),
+          60_000,
+        );
+        $body = $response['body'];
+        if (strlen($body) < 500) {
+          throw new \RuntimeException('BeSoccer reader returned an empty payload');
+        }
+        return $body;
+      } catch (\Throwable $error) {
+        $lastError = $error;
+        if ($attempt < $retries) {
+          usleep(700 * $attempt * 1000);
+        }
+      }
+    }
+
+    throw $lastError instanceof \Throwable
+      ? $lastError
+      : new \RuntimeException('Failed to fetch BeSoccer via reader ' . $targetUrl);
   }
 
   /**
@@ -288,6 +378,7 @@ final class HttpClient
     bool $followRedirects = true,
     ?string $cookieFile = null,
     ?string $proxy = null,
+    ?int $timeoutMs = null,
   ): array {
     if (!function_exists('curl_init')) {
       throw new \RuntimeException('cURL extension is required');
@@ -316,7 +407,8 @@ final class HttpClient
       throw new \RuntimeException('Only http/https URLs are allowed');
     }
 
-    $timeoutSeconds = max(1, (int) ceil(Config::httpTimeoutMs() / 1000));
+    $effectiveTimeoutMs = $timeoutMs ?? Config::httpTimeoutMs();
+    $timeoutSeconds = max(1, (int) ceil($effectiveTimeoutMs / 1000));
     $options = [
       CURLOPT_RETURNTRANSFER => true,
       CURLOPT_HEADER => true,

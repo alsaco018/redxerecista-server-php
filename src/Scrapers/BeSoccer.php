@@ -29,17 +29,46 @@ final class BeSoccer
       'sourceAvailable' => false,
     ];
 
+    $featuredPlayers = [];
+    $pichichi = null;
+    $errors = [];
+
+    // 1) Direct HTML (works on residential IPs / with proxy).
     try {
-      $html = self::fetchSquadHtml(Config::beSoccerSquadUrl());
+      $html = HttpClient::fetchBeSoccerHtml(Config::beSoccerSquadUrl());
+      $featuredPlayers = self::parseFeaturedPlayers($html);
+      $pichichi = self::pichichiFromFeatured($featuredPlayers)
+        ?? self::parsePichichiFromSquadTable($html);
     } catch (\Throwable $error) {
-      error_log('[besoccer] squad fetch failed: ' . $error->getMessage());
-      return $empty;
+      $errors[] = 'direct: ' . $error->getMessage();
     }
 
-    $featuredPlayers = self::parseFeaturedPlayers($html);
-    $pichichi = self::pichichiFromFeatured($featuredPlayers);
-    if ($pichichi === null) {
-      $pichichi = self::parsePichichiFromSquadTable($html);
+    // 2) Plantilla via reader gateway (bypasses Fastly 403; smaller payload).
+    if ($featuredPlayers === []) {
+      try {
+        $raw = HttpClient::fetchBeSoccerViaReader(Config::beSoccerSquadUrl(), 'markdown');
+        $featuredPlayers = self::parseFeaturedFromMarkdown($raw);
+        $pichichi = self::pichichiFromFeatured($featuredPlayers)
+          ?? self::parsePichichiFromMarkdownSquad($raw);
+      } catch (\Throwable $error) {
+        $errors[] = 'page-reader: ' . $error->getMessage();
+      }
+    }
+
+    // 3) Ajax JSON via reader if the plantilla markdown path failed.
+    if ($featuredPlayers === []) {
+      try {
+        $raw = HttpClient::fetchBeSoccerViaReader(Config::beSoccerAjaxSquadUrl(), 'text');
+        $featuredPlayers = self::parseFeaturedFromAjaxPayload($raw);
+        $pichichi = self::pichichiFromFeatured($featuredPlayers);
+      } catch (\Throwable $error) {
+        $errors[] = 'ajax-reader: ' . $error->getMessage();
+      }
+    }
+
+    if ($featuredPlayers === [] && $pichichi === null) {
+      error_log('[besoccer] squad fetch failed: ' . implode(' | ', $errors));
+      return $empty;
     }
 
     foreach ($featuredPlayers as $index => $player) {
@@ -67,9 +96,150 @@ final class BeSoccer
     ];
   }
 
-  public static function fetchSquadHtml(string $url): string
+  /**
+   * @return list<array<string, mixed>>
+   */
+  public static function parseFeaturedFromAjaxPayload(string $raw): array
   {
-    return HttpClient::fetchBeSoccerHtml($url);
+    if (!preg_match(
+      '/"players_featured_performance"\s*:\s*(\[.*?\])\s*,\s*"players_featured_physical"/s',
+      $raw,
+      $match,
+    )) {
+      return [];
+    }
+
+    $decoded = json_decode($match[1], true);
+    if (!is_array($decoded)) {
+      return [];
+    }
+
+    $players = [];
+    foreach ($decoded as $item) {
+      if (!is_array($item)) {
+        continue;
+      }
+      $name = trim((string) ($item['player_name'] ?? ''));
+      $roleLabel = trim((string) ($item['name'] ?? ''));
+      if ($name === '' || $roleLabel === '') {
+        continue;
+      }
+      $value = trim((string) ($item['value'] ?? ''));
+      $alias = trim((string) ($item['player_alias'] ?? ''));
+      $id = trim((string) ($item['id'] ?? ''));
+      $photoUrl = trim((string) ($item['player_avatar'] ?? ''));
+      $sourceUrl = $alias !== ''
+        ? self::toAbsoluteUrl('/jugador/' . ltrim($alias, '/'))
+        : null;
+
+      $players[] = [
+        'id' => $id !== '' ? 'player-besoccer-' . $id : self::playerIdFromUrl($sourceUrl ?? $name, $name, $photoUrl),
+        'name' => $name,
+        'roleLabel' => $roleLabel,
+        'position' => null,
+        'photoUrl' => $photoUrl !== '' ? self::toAbsoluteUrl($photoUrl) : null,
+        'photoPath' => null,
+        'statsLabel' => self::formatStatsLabel($roleLabel, $value),
+        'sourceUrl' => $sourceUrl,
+      ];
+    }
+
+    return $players;
+  }
+
+  /**
+   * @return list<array<string, mixed>>
+   */
+  public static function parseFeaturedFromMarkdown(string $markdown): array
+  {
+    if (!preg_match(
+      '/##\s*Jugadores destacados\s*\n+\\|([^\n]+)\\|\s*\n\\|[-| :]+\\|\s*\n\\|([^\n]+)\\|/u',
+      $markdown,
+      $match,
+    )) {
+      return [];
+    }
+
+    $roles = array_values(array_filter(array_map(
+      static fn(string $part): string => trim($part),
+      explode('|', $match[1]),
+    )));
+    $cells = array_values(array_filter(array_map(
+      static fn(string $part): string => trim($part),
+      explode('|', $match[2]),
+    )));
+
+    $players = [];
+    foreach ($cells as $index => $cell) {
+      $roleLabel = $roles[$index] ?? null;
+      if ($roleLabel === null || $cell === '') {
+        continue;
+      }
+      if (!preg_match(
+        '/\[(?:!\[.*?\]\(([^)]+)\)\s*)?(.+?)\]\((https?:\/\/[^)]+)\)/u',
+        $cell,
+        $cellMatch,
+      )) {
+        continue;
+      }
+      $photoUrl = isset($cellMatch[1]) && $cellMatch[1] !== ''
+        ? self::toAbsoluteUrl($cellMatch[1])
+        : null;
+      $sourceUrl = self::toAbsoluteUrl($cellMatch[3]);
+      $label = trim(preg_replace('/\s+/', ' ', $cellMatch[2]) ?? '');
+      // "Joaquín Bachuri 7" / "Alex Kinateder 1339'"
+      $statRaw = null;
+      $name = $label;
+      if (preg_match('/^(.*?)(\d+\'?)\s*$/u', $label, $split)) {
+        $name = trim($split[1]);
+        $statRaw = $split[2];
+      }
+      if ($name === '') {
+        continue;
+      }
+
+      $players[] = [
+        'id' => self::playerIdFromUrl($sourceUrl, $name, $photoUrl),
+        'name' => $name,
+        'roleLabel' => $roleLabel,
+        'position' => null,
+        'photoUrl' => $photoUrl,
+        'photoPath' => null,
+        'statsLabel' => self::formatStatsLabel($roleLabel, $statRaw),
+        'sourceUrl' => $sourceUrl,
+      ];
+    }
+
+    return $players;
+  }
+
+  /**
+   * @return array{name: string, goals: int}|null
+   */
+  public static function parsePichichiFromMarkdownSquad(string $markdown): ?array
+  {
+    $best = null;
+    foreach (preg_split('/\n/', $markdown) ?: [] as $line) {
+      if (!str_contains($line, 'besoccer.com/jugador/')) {
+        continue;
+      }
+      if (!preg_match('/\|\s*\d+\s*\|.*?\|\s*\[([^\]]+)\]\(https?:\/\/es\.besoccer\.com\/jugador\/[^)]+\)\s*\|(?:[^|]*\|){3}\s*(\d+)\s*\|/u', $line, $m)) {
+        // Broader: name link then later goals column near end of performance block.
+        if (!preg_match('/\[([^\]]+)\]\(https?:\/\/es\.besoccer\.com\/jugador\/[^)]+\).*?\|\s*(\d+)\s*\|\s*\d+\s*\|\s*\d+\s*\|/u', $line, $m)) {
+          continue;
+        }
+      }
+      $name = trim($m[1]);
+      $goals = (int) $m[2];
+      // Skip keeper-like rows where "goals" are actually goals conceded in some layouts.
+      if ($name === '' || $goals <= 0) {
+        continue;
+      }
+      if ($best === null || $goals > $best['goals']) {
+        $best = ['name' => $name, 'goals' => $goals];
+      }
+    }
+    return $best;
   }
 
   /**
@@ -301,7 +471,7 @@ final class BeSoccer
       return $m[1] . ' Tarjetas';
     }
     if (preg_match('/minutos/i', $role)) {
-      return $statRaw;
+      return str_ends_with($statRaw, "'") ? $statRaw : ($statRaw . "'");
     }
     return $statRaw;
   }

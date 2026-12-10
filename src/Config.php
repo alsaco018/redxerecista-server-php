@@ -102,6 +102,12 @@ final class Config
           'BESOCCER_SQUAD_URL',
           'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
         ) ?? 'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
+        'beSoccerTeamId' => $env('BESOCCER_TEAM_ID', '14111') ?? '14111',
+        'beSoccerCompetitionId' => $env('BESOCCER_COMPETITION_ID', '2470') ?? '2470',
+        'beSoccerSeason' => $env('BESOCCER_SEASON', '2027') ?? '2027',
+        /** Reader prefix used when BeSoccer Fastly returns 403 from the VPS. */
+        'beSoccerReaderBase' => $env('BESOCCER_READER_BASE', 'https://r.jina.ai/http://')
+          ?? 'https://r.jina.ai/http://',
       ],
     ];
   }
@@ -264,7 +270,11 @@ final class Config
    *   defaultHomeVenue: string,
    *   laPreferenteTeamUrl: string,
    *   laPreferenteCompetitionId: string,
-   *   beSoccerSquadUrl: string
+   *   beSoccerSquadUrl: string,
+   *   beSoccerTeamId: string,
+   *   beSoccerCompetitionId: string,
+   *   beSoccerSeason: string,
+   *   beSoccerReaderBase: string
    * }
    */
   public static function xerez(): array
@@ -275,7 +285,11 @@ final class Config
      *   defaultHomeVenue: string,
      *   laPreferenteTeamUrl: string,
      *   laPreferenteCompetitionId: string,
-     *   beSoccerSquadUrl: string
+     *   beSoccerSquadUrl: string,
+     *   beSoccerTeamId: string,
+     *   beSoccerCompetitionId: string,
+     *   beSoccerSeason: string,
+     *   beSoccerReaderBase: string
      * } */
     return self::$values['xerez'];
   }
@@ -283,6 +297,20 @@ final class Config
   public static function beSoccerSquadUrl(): string
   {
     return (string) self::xerez()['beSoccerSquadUrl'];
+  }
+
+  public static function beSoccerAjaxSquadUrl(): string
+  {
+    $x = self::xerez();
+    return 'https://es.besoccer.com/ajax/teamSquad'
+      . '?teamId=' . rawurlencode($x['beSoccerTeamId'])
+      . '&competition=' . rawurlencode($x['beSoccerCompetitionId'])
+      . '&season=' . rawurlencode($x['beSoccerSeason']);
+  }
+
+  public static function beSoccerReaderBase(): string
+  {
+    return (string) self::xerez()['beSoccerReaderBase'];
   }
 
   /**

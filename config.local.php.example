@@ -21,4 +21,9 @@ return [
   // 'RFAF_COD_TEMPORADA' => '22',
   // 'LPF_TEAM_URL' => 'https://www.lapreferente.com/E12717C26702-1/xerez-deportivo-fc',
   // 'BESOCCER_SQUAD_URL' => 'https://es.besoccer.com/equipo/plantilla/xerez-deportivo-f-c',
+  // 'BESOCCER_TEAM_ID' => '14111',
+  // 'BESOCCER_COMPETITION_ID' => '2470',
+  // 'BESOCCER_SEASON' => '2027',
+  // Fallback reader when Fastly returns 403 from the VPS:
+  // 'BESOCCER_READER_BASE' => 'https://r.jina.ai/http://',
 ];
