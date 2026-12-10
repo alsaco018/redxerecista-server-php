@@ -312,4 +312,16 @@ final class Config
       . '&Sch_Codigo_Delegacion='
       . '&Sch_Tipo_Juego=';
   }
+
+  /** Competition scorers table (Pichichi) for the given matchday cutoff. */
+  public static function rfafGoleadoresUrl(int $jornada): string
+  {
+    $c = self::competition();
+    return 'https://www.rfaf.es/pnfg/NPcd/NFG_CMP_Goleadores'
+      . '?cod_primaria=' . rawurlencode($c['primaria'])
+      . '&CodJornada=' . $jornada
+      . '&codcompeticion=' . rawurlencode($c['competicion'])
+      . '&codtemporada=' . rawurlencode($c['temporada'])
+      . '&codgrupo=' . rawurlencode($c['grupo']);
+  }
 }

@@ -253,7 +253,10 @@ final class Pipeline
           isset($xerezStanding['goalsAgainst']) ? (int) $xerezStanding['goalsAgainst'] : 0,
         );
 
-        $pichichi = $lpf['pichichi'];
+        $pichichi = is_array($rfaf['pichichi'] ?? null) ? $rfaf['pichichi'] : null;
+        if ($pichichi === null) {
+          $pichichi = $lpf['pichichi'];
+        }
         if ($pichichi === null) {
           foreach ($lpf['featuredPlayers'] as $player) {
             if (preg_match('/goleador/i', (string) ($player['roleLabel'] ?? ''))) {
