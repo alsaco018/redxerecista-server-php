@@ -18,6 +18,82 @@ final class YouTubeHtml
     ]);
   }
 
+  /**
+   * Fetch via the same reader gateway used for BeSoccer (VPS IPs are often
+   * consent-walled / empty against YouTube direct HTML).
+   */
+  public static function fetchViaReader(string $url): string
+  {
+    return HttpClient::fetchBeSoccerViaReader($url, 'markdown');
+  }
+
+  /**
+   * Parse Jina/reader markdown from a /live page into a live status payload.
+   *
+   * @return array{isLive: bool, videoId: string, watchUrl: string, title: ?string}|null
+   */
+  public static function parseReaderLiveMarkdown(string $markdown): ?array
+  {
+    if ($markdown === '' || strlen($markdown) < 80) {
+      return null;
+    }
+    if (preg_match(
+      '/LIVE_STREAM_OFFLINE|offlineVideoReason|This live stream (?:has )?ended|stream is offline/i',
+      $markdown,
+    )) {
+      return null;
+    }
+
+    $videoId = null;
+    if (preg_match(
+      '/Final URL:\s*https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([\w-]{6,})/i',
+      $markdown,
+      $final,
+    )) {
+      $videoId = $final[1];
+    } elseif (preg_match('/https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([\w-]{6,})/i', $markdown, $any)) {
+      $videoId = $any[1];
+    }
+
+    if ($videoId === null || $videoId === '') {
+      return null;
+    }
+
+    $looksLive = (bool) preg_match('/\bwatching now\b/i', $markdown)
+      || (bool) preg_match('/\b\d[\d.,]*\s+watching\b/i', $markdown)
+      || (bool) preg_match('/(?m)^Live\b/', $markdown)
+      || (bool) preg_match('/\bEN DIRECTO\b/i', $markdown);
+
+    // /live that resolved to watch?v=… without offline markers is live.
+    if (!$looksLive && preg_match('/URL Source:.*\/live/i', $markdown)) {
+      $looksLive = true;
+    }
+    if (!$looksLive && preg_match(
+      '/Final URL:\s*https?:\/\/(?:www\.)?youtube\.com\/watch\?v=/i',
+      $markdown,
+    )) {
+      $looksLive = true;
+    }
+
+    if (!$looksLive) {
+      return null;
+    }
+
+    $title = null;
+    if (preg_match('/^Title:\s*(.+)$/mi', $markdown, $titleMatch)) {
+      $clean = trim($titleMatch[1]);
+      $clean = trim(preg_replace('/\s*-\s*YouTube\s*$/i', '', $clean) ?? $clean);
+      $title = $clean !== '' ? $clean : null;
+    }
+
+    return [
+      'isLive' => true,
+      'videoId' => $videoId,
+      'watchUrl' => 'https://www.youtube.com/watch?v=' . $videoId,
+      'title' => $title,
+    ];
+  }
+
   public static function extractYtInitialData(string $html): ?array
   {
     if (!preg_match('/ytInitialData\s*=\s*(\{.+?\});<\/script>/s', $html, $match)) {

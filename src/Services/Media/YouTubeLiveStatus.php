@@ -83,6 +83,31 @@ final class YouTubeLiveStatus
       }
     }
 
+    // VPS IPs often get consent/empty HTML from YouTube; reader gateway bypasses that.
+    return self::fetchLiveViaReader($candidates);
+  }
+
+  /**
+   * @param list<string> $candidates
+   * @return array{isLive: bool, videoId: ?string, watchUrl: ?string, title: ?string}
+   */
+  private static function fetchLiveViaReader(array $candidates): array
+  {
+    foreach ($candidates as $url) {
+      if (!preg_match('#/(live|embed/live_stream)#i', $url)) {
+        continue;
+      }
+      try {
+        $markdown = YouTubeHtml::fetchViaReader($url);
+        $parsed = YouTubeHtml::parseReaderLiveMarkdown($markdown);
+        if ($parsed !== null) {
+          return $parsed;
+        }
+      } catch (\Throwable) {
+        // Try next candidate.
+      }
+    }
+
     return self::offline();
   }
 }
