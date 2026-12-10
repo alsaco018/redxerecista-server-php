@@ -54,16 +54,18 @@ final class YouTubeLiveStatus
   private static function fetchLive(): array
   {
     $channelId = Config::youtubeChannelId();
+    // Prefer stable channel-id URL; handle can 404 after renames (@XeREDcistas → @RedXerecista).
     $candidates = [
-      Config::youtubeLiveUrl(),
       'https://www.youtube.com/channel/' . $channelId . '/live',
+      Config::youtubeLiveUrl(),
+      'https://www.youtube.com/@RedXerecista/live',
       'https://www.youtube.com/embed/live_stream?channel=' . $channelId,
     ];
 
     foreach ($candidates as $url) {
       try {
         $html = YouTubeHtml::fetch($url);
-        if (!YouTubeHtml::htmlIndicatesLive($html)) {
+        if (!YouTubeHtml::livePageImpliesLive($html, $url)) {
           continue;
         }
         $videoId = YouTubeHtml::extractVideoIdFromWatchPage($html);

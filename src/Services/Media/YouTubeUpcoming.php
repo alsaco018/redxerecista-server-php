@@ -66,7 +66,7 @@ final class YouTubeUpcoming
     $candidates = [
       Config::youtubeStreamsUrl(),
       'https://www.youtube.com/channel/' . Config::youtubeChannelId() . '/streams',
-      'https://www.youtube.com/@XeREDcistas/streams',
+      'https://www.youtube.com/@RedXerecista/streams',
     ];
 
     foreach (array_values(array_unique($candidates)) as $streamsUrl) {

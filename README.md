@@ -64,7 +64,7 @@ Scrape manual puntual: `php bin/scrape.php`
 | `GET` | `/assets/badges/:file` | Imagen de escudo |
 | `GET` | `/assets/players/:file` | Foto de jugador |
 | `POST` | `/api/sports/scrape` | Forzar scrape (`X-Sports-Scrape-Token`) |
-| `GET` | `/api/media/youtube-live` | ¿Está en directo @XeREDcistas? (TTL 60s) |
+| `GET` | `/api/media/youtube-live` | ¿Está en directo @RedXerecista? (TTL 60s) |
 | `GET` | `/api/media/youtube-shorts` | Shorts del canal (TTL 1h) |
 | `GET` | `/api/media/youtube-upcoming` | Próxima emisión programada (TTL 12h) |
 | `GET` | `/api/media/youtube-feed?channel=rx\|club` | Feed Atom YouTube (TTL 1h) |

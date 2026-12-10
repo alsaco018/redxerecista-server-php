@@ -71,7 +71,9 @@ final class YouTubeHtml
     if (preg_match('/"isUpcoming"\s*:\s*true/i', $html)) {
       return true;
     }
-    if (preg_match('/"isLiveNow"\s*:\s*false/i', $html)) {
+    // Recommendations can include isLiveNow:false while the main stream is live.
+    $hasLiveNow = (bool) preg_match('/"isLiveNow"\s*:\s*true/', $html);
+    if (!$hasLiveNow && preg_match('/"isLiveNow"\s*:\s*false/i', $html)) {
       return true;
     }
     if (preg_match('/rel="canonical"\s+href="([^"]+)"/i', $html, $canonical)) {
@@ -101,5 +103,25 @@ final class YouTubeHtml
       return true;
     }
     return false;
+  }
+
+  /**
+   * When fetching a /live URL, YouTube often lands on watch?v=… without always
+   * embedding isLiveNow:true in the first HTML payload. A watch video id plus
+   * no offline markers is enough to treat the channel as live.
+   */
+  public static function livePageImpliesLive(string $html, string $requestedUrl): bool
+  {
+    if (!preg_match('#/(live|embed/live_stream)#i', $requestedUrl)) {
+      return false;
+    }
+    if (self::htmlIndicatesNotLive($html)) {
+      return false;
+    }
+    if (self::htmlIndicatesLive($html)) {
+      return true;
+    }
+    $videoId = self::extractVideoIdFromWatchPage($html);
+    return $videoId !== null && $videoId !== '';
   }
 }

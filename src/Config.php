@@ -61,14 +61,14 @@ final class Config
       'scrapeSecret' => $env('SPORTS_SCRAPE_SECRET', '') ?? '',
       'cacheVersion' => 1,
       'youtubeChannelId' => $env('YOUTUBE_CHANNEL_ID', 'UCi2IlvYLslcXVP8CsghOHMg') ?? 'UCi2IlvYLslcXVP8CsghOHMg',
-      'youtubeLiveUrl' => $env('YOUTUBE_LIVE_URL', 'https://www.youtube.com/@XeREDcistas/live')
-        ?? 'https://www.youtube.com/@XeREDcistas/live',
-      'youtubeStreamsUrl' => $env('YOUTUBE_STREAMS_URL', 'https://www.youtube.com/@XeREDcistas/streams')
-        ?? 'https://www.youtube.com/@XeREDcistas/streams',
-      'youtubeShortsUrl' => $env('YOUTUBE_SHORTS_URL', 'https://www.youtube.com/@XeREDcistas/shorts')
-        ?? 'https://www.youtube.com/@XeREDcistas/shorts',
-      'youtubeChannelUrl' => $env('YOUTUBE_CHANNEL_URL', 'https://www.youtube.com/@XeREDcistas/videos')
-        ?? 'https://www.youtube.com/@XeREDcistas/videos',
+      'youtubeLiveUrl' => $env('YOUTUBE_LIVE_URL', 'https://www.youtube.com/@RedXerecista/live')
+        ?? 'https://www.youtube.com/@RedXerecista/live',
+      'youtubeStreamsUrl' => $env('YOUTUBE_STREAMS_URL', 'https://www.youtube.com/@RedXerecista/streams')
+        ?? 'https://www.youtube.com/@RedXerecista/streams',
+      'youtubeShortsUrl' => $env('YOUTUBE_SHORTS_URL', 'https://www.youtube.com/@RedXerecista/shorts')
+        ?? 'https://www.youtube.com/@RedXerecista/shorts',
+      'youtubeChannelUrl' => $env('YOUTUBE_CHANNEL_URL', 'https://www.youtube.com/@RedXerecista/videos')
+        ?? 'https://www.youtube.com/@RedXerecista/videos',
       'youtubeFeedUrl' => $env(
         'YOUTUBE_FEED_URL',
         'https://www.youtube.com/feeds/videos.xml?channel_id=UCi2IlvYLslcXVP8CsghOHMg',

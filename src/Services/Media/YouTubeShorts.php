@@ -48,7 +48,7 @@ final class YouTubeShorts
     $candidates = [
       Config::youtubeShortsUrl(),
       'https://www.youtube.com/channel/' . Config::youtubeChannelId() . '/shorts',
-      'https://www.youtube.com/@XeREDcistas/shorts',
+      'https://www.youtube.com/@RedXerecista/shorts',
     ];
 
     foreach (array_values(array_unique($candidates)) as $url) {
