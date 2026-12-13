@@ -30,6 +30,10 @@ final class YouTubeHtml
   /**
    * Parse Jina/reader markdown from a /live page into a live status payload.
    *
+   * YouTube only redirects /live → watch?v=… while the channel is actually live.
+   * When offline, Final URL stays on /live or the channel home; shelf links to old
+   * VODs must not count (that caused permanent false positives).
+   *
    * @return array{isLive: bool, videoId: string, watchUrl: string, title: ?string}|null
    */
   public static function parseReaderLiveMarkdown(string $markdown): ?array
@@ -44,46 +48,24 @@ final class YouTubeHtml
       return null;
     }
 
-    $videoId = null;
-    if (preg_match(
+    // Only the reader Final URL — never arbitrary watch?v= links in the shelf.
+    if (!preg_match(
       '/Final URL:\s*https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([\w-]{6,})/i',
       $markdown,
       $final,
     )) {
-      $videoId = $final[1];
-    } elseif (preg_match('/https?:\/\/(?:www\.)?youtube\.com\/watch\?v=([\w-]{6,})/i', $markdown, $any)) {
-      $videoId = $any[1];
-    }
-
-    if ($videoId === null || $videoId === '') {
       return null;
     }
-
-    $looksLive = (bool) preg_match('/\bwatching now\b/i', $markdown)
-      || (bool) preg_match('/\b\d[\d.,]*\s+watching\b/i', $markdown)
-      || (bool) preg_match('/(?m)^Live\b/', $markdown)
-      || (bool) preg_match('/\bEN DIRECTO\b/i', $markdown);
-
-    // /live that resolved to watch?v=… without offline markers is live.
-    if (!$looksLive && preg_match('/URL Source:.*\/live/i', $markdown)) {
-      $looksLive = true;
-    }
-    if (!$looksLive && preg_match(
-      '/Final URL:\s*https?:\/\/(?:www\.)?youtube\.com\/watch\?v=/i',
-      $markdown,
-    )) {
-      $looksLive = true;
-    }
-
-    if (!$looksLive) {
-      return null;
-    }
+    $videoId = $final[1];
 
     $title = null;
     if (preg_match('/^Title:\s*(.+)$/mi', $markdown, $titleMatch)) {
       $clean = trim($titleMatch[1]);
       $clean = trim(preg_replace('/\s*-\s*YouTube\s*$/i', '', $clean) ?? $clean);
-      $title = $clean !== '' ? $clean : null;
+      // Channel home titles like "Red Xerecista" alone are not a live stream.
+      if ($clean !== '' && !preg_match('/^red\s*xerecista$/i', $clean)) {
+        $title = $clean;
+      }
     }
 
     return [
@@ -182,9 +164,8 @@ final class YouTubeHtml
   }
 
   /**
-   * When fetching a /live URL, YouTube often lands on watch?v=… without always
-   * embedding isLiveNow:true in the first HTML payload. A watch video id plus
-   * no offline markers is enough to treat the channel as live.
+   * Direct HTML live check for /live URLs. Requires explicit live markers —
+   * a bare watch video id is not enough (offline channel pages still list VODs).
    */
   public static function livePageImpliesLive(string $html, string $requestedUrl): bool
   {
@@ -194,10 +175,6 @@ final class YouTubeHtml
     if (self::htmlIndicatesNotLive($html)) {
       return false;
     }
-    if (self::htmlIndicatesLive($html)) {
-      return true;
-    }
-    $videoId = self::extractVideoIdFromWatchPage($html);
-    return $videoId !== null && $videoId !== '';
+    return self::htmlIndicatesLive($html);
   }
 }
