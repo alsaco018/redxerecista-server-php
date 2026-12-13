@@ -511,7 +511,8 @@ final class Rfaf
     return [
       'id' => $raw['id'],
       'path' => $raw['id'],
-      'matchUrl' => Config::rfafCalendarUrl((int) $raw['jornada']),
+      // Results list opens the official CmpJornada board for that matchday.
+      'matchUrl' => Config::rfafCmpJornadaUrl((int) $raw['jornada']),
       'home' => $buildSide((string) $raw['homeName'], $homeId, is_array($homeStanding) ? $homeStanding : null),
       'away' => $buildSide((string) $raw['awayName'], $awayId, is_array($awayStanding) ? $awayStanding : null),
       'middle' => $middle,

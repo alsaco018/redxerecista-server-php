@@ -350,8 +350,8 @@ final class Config
   }
 
   /**
-   * Live / current matchday results board. Use ONLY for the active jornada —
-   * past finals come from VisCalendario_Vis, not from this page.
+   * Official results board for a given matchday (deep-link target from the app).
+   * Scraping past finals still uses VisCalendario_Vis; this URL is for UX links.
    */
   public static function rfafCmpJornadaUrl(int $jornada): string
   {

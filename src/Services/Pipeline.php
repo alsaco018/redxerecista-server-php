@@ -233,10 +233,8 @@ final class Pipeline
           'venueFullLabel' => $venueFullLabel,
           'scoreLabel' => $featuredFixture['scoreLabel'],
           'status' => $featuredFixture['status'],
-          // Active jornada card (news + partidos) links to CmpJornada results board.
-          'matchUrl' => ((int) $meta['number'] === (int) $rfaf['activeJornada'])
-            ? Config::rfafCmpJornadaUrl((int) $meta['number'])
-            : ($featuredFixture['matchUrl'] ?? Config::rfafCalendarUrl((int) $meta['number'])),
+          // Featured card links to the CmpJornada board for this matchday.
+          'matchUrl' => Config::rfafCmpJornadaUrl((int) $meta['number']),
           'statusLabel' => Rfaf::statusLabelFor(
             (string) $featuredFixture['status'],
             isset($featuredFixture['kickoffDisplay']) ? (string) $featuredFixture['kickoffDisplay'] : null,
