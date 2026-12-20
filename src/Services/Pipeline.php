@@ -85,6 +85,44 @@ final class Pipeline
   }
 
   /**
+   * @param array<string, mixed> $previousCenters
+   * @return array{
+   *   featuredPlayers: list<array<string, mixed>>,
+   *   pichichi: array{name: string, goals: int}|null
+   * }
+   */
+  private static function previousHighlights(array $previousCenters): array
+  {
+    foreach ($previousCenters as $center) {
+      if (!is_array($center)) {
+        continue;
+      }
+      $stats = is_array($center['teamStats'] ?? null) ? $center['teamStats'] : [];
+      $players = is_array($stats['featuredPlayers'] ?? null) ? $stats['featuredPlayers'] : [];
+      if ($players === []) {
+        continue;
+      }
+      $pichichi = null;
+      $name = trim((string) ($stats['pichichiName'] ?? ''));
+      if ($name !== '' && isset($stats['pichichiGoals']) && is_numeric($stats['pichichiGoals'])) {
+        $pichichi = [
+          'name' => $name,
+          'goals' => (int) $stats['pichichiGoals'],
+        ];
+      }
+      return [
+        'featuredPlayers' => array_values($players),
+        'pichichi' => $pichichi,
+      ];
+    }
+
+    return [
+      'featuredPlayers' => [],
+      'pichichi' => null,
+    ];
+  }
+
+  /**
    * @param array<string, mixed> $center
    */
   private static function validateCenter(array $center): bool
@@ -139,6 +177,19 @@ final class Pipeline
       $lpf = LaPreferente::scrapeExtras($existingBadges);
       $crestByTeamId = LaPreferente::crestMapFromBadges($lpf['badges']);
       $beSoccer = BeSoccer::scrapeSquadExtras();
+      $freshFeaturedPlayers = is_array($beSoccer['featuredPlayers'] ?? null)
+        ? $beSoccer['featuredPlayers']
+        : [];
+      $beSoccerOk = $freshFeaturedPlayers !== [];
+      if (!$beSoccerOk) {
+        $kept = self::previousHighlights($previousCenters);
+        if ($kept['featuredPlayers'] !== []) {
+          $beSoccer['featuredPlayers'] = $kept['featuredPlayers'];
+        }
+        if (($beSoccer['pichichi'] ?? null) === null && $kept['pichichi'] !== null) {
+          $beSoccer['pichichi'] = $kept['pichichi'];
+        }
+      }
 
       $allMatches = [];
       $allXerezMatches = [];
@@ -305,6 +356,7 @@ final class Pipeline
         'sourceAvailability' => [
           'rfaf' => true,
           'laPreferente' => $lpf['sourceAvailable'] && $lpf['structureValid'],
+          'beSoccer' => $beSoccerOk,
         ],
         'competitionId' => $competition['competicion'],
         'activeJornada' => $rfaf['activeJornada'],
@@ -312,7 +364,10 @@ final class Pipeline
       ];
 
       $previousJobs = is_array($previous['postMatchJobs'] ?? null) ? $previous['postMatchJobs'] : [];
-      $postMatchJobs = PostMatchJobs::syncFromCenters($previousJobs, $centersByJornada);
+      $postMatchJobs = PostMatchJobs::syncFromCenters($previousJobs, $centersByJornada, [
+        'scrapedNow' => true,
+        'beSoccerOk' => $beSoccerOk,
+      ]);
 
       error_log(sprintf(
         '[pipeline] scrape ok reason=%s jornadas=%d active=%d',
@@ -341,6 +396,7 @@ final class Pipeline
         'sourceAvailability' => [
           'rfaf' => false,
           'laPreferente' => (bool) ($prevMeta['sourceAvailability']['laPreferente'] ?? false),
+          'beSoccer' => (bool) ($prevMeta['sourceAvailability']['beSoccer'] ?? false),
         ],
       ]);
       throw $error;

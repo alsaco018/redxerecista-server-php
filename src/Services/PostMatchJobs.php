@@ -45,16 +45,27 @@ final class PostMatchJobs
   }
 
   /**
+   * Keep a post-match scrape pending after the final score so BeSoccer highlights
+   * can catch up. Completing the job as soon as RFAF has a result skipped that refresh.
+   *
    * @param list<array<string, mixed>> $previous
    * @param array<string, array<string, mixed>> $centersByJornada
+   * @param array{now?: int, scrapedNow?: bool, beSoccerOk?: bool} $options
    * @return list<array<string, mixed>>
    */
-  public static function syncFromCenters(array $previous, array $centersByJornada): array
-  {
+  public static function syncFromCenters(
+    array $previous,
+    array $centersByJornada,
+    array $options = [],
+  ): array {
     $previousById = [];
     foreach ($previous as $job) {
       $previousById[(string) $job['matchId']] = $job;
     }
+
+    $now = isset($options['now']) ? (int) $options['now'] : time();
+    $scrapedNow = (bool) ($options['scrapedNow'] ?? false);
+    $beSoccerOk = (bool) ($options['beSoccerOk'] ?? false);
 
     $next = [];
     $seen = [];
@@ -76,13 +87,16 @@ final class PostMatchJobs
       $seen[$matchId] = true;
       $existing = $previousById[$matchId] ?? null;
       $status = (string) ($featured['status'] ?? 'unknown');
+      $runAt = is_array($existing) && isset($existing['runAt']) && (string) $existing['runAt'] !== ''
+        ? (string) $existing['runAt']
+        : self::computePostMatchRunAt($kickoffAt)->format('Y-m-d\TH:i:s.000\Z');
 
       if ($status === 'postponed' || $status === 'cancelled') {
         $next[] = [
           'matchId' => $matchId,
           'jornada' => (int) $featured['jornada'],
           'kickoffAt' => $kickoffAt,
-          'runAt' => $existing['runAt'] ?? self::computePostMatchRunAt($kickoffAt)->format('Y-m-d\TH:i:s.000\Z'),
+          'runAt' => $runAt,
           'status' => 'cancelled',
           'attempts' => (int) ($existing['attempts'] ?? 0),
           'lastError' => null,
@@ -90,12 +104,29 @@ final class PostMatchJobs
         continue;
       }
 
-      if ($status === 'finished' && !empty($featured['scoreLabel'])) {
+      $existingStatus = is_array($existing) ? (string) ($existing['status'] ?? '') : '';
+      if ($existingStatus === 'completed' || $existingStatus === 'failed') {
         $next[] = [
           'matchId' => $matchId,
           'jornada' => (int) $featured['jornada'],
           'kickoffAt' => $kickoffAt,
-          'runAt' => $existing['runAt'] ?? self::computePostMatchRunAt($kickoffAt)->format('Y-m-d\TH:i:s.000\Z'),
+          'runAt' => $runAt,
+          'status' => $existingStatus,
+          'attempts' => (int) ($existing['attempts'] ?? 0),
+          'lastError' => $existing['lastError'] ?? null,
+        ];
+        continue;
+      }
+
+      $finished = $status === 'finished' && !empty($featured['scoreLabel']);
+      $runAtTs = strtotime($runAt);
+      $due = $runAtTs !== false && $runAtTs <= $now;
+      if ($finished && $due && $scrapedNow && $beSoccerOk) {
+        $next[] = [
+          'matchId' => $matchId,
+          'jornada' => (int) $featured['jornada'],
+          'kickoffAt' => $kickoffAt,
+          'runAt' => $runAt,
           'status' => 'completed',
           'attempts' => (int) ($existing['attempts'] ?? 0),
           'lastError' => null,
@@ -103,11 +134,11 @@ final class PostMatchJobs
         continue;
       }
 
-      $runAt = self::computePostMatchRunAt($kickoffAt)->format('Y-m-d\TH:i:s.000\Z');
       if (
         $existing !== null
-        && ($existing['status'] ?? '') === 'scheduled'
+        && $existingStatus === 'scheduled'
         && ($existing['kickoffAt'] ?? '') === $kickoffAt
+        && !$finished
       ) {
         $next[] = $existing;
         continue;
@@ -120,7 +151,7 @@ final class PostMatchJobs
         'runAt' => $runAt,
         'status' => 'scheduled',
         'attempts' => (int) ($existing['attempts'] ?? 0),
-        'lastError' => null,
+        'lastError' => $existing['lastError'] ?? null,
       ];
     }
 
@@ -131,6 +162,31 @@ final class PostMatchJobs
     }
 
     return $next;
+  }
+
+  /**
+   * @param array<string, mixed> $snapshot
+   */
+  public static function snapshotHasFreshHighlights(array $snapshot): bool
+  {
+    $metadata = is_array($snapshot['metadata'] ?? null) ? $snapshot['metadata'] : [];
+    $availability = is_array($metadata['sourceAvailability'] ?? null)
+      ? $metadata['sourceAvailability']
+      : [];
+    if (array_key_exists('beSoccer', $availability)) {
+      return (bool) $availability['beSoccer'];
+    }
+
+    $centers = is_array($snapshot['centersByJornada'] ?? null) ? $snapshot['centersByJornada'] : [];
+    foreach ($centers as $center) {
+      if (!is_array($center)) {
+        continue;
+      }
+      $players = $center['teamStats']['featuredPlayers'] ?? null;
+      return is_array($players) && $players !== [];
+    }
+
+    return false;
   }
 
   public static function processDue(): void
@@ -179,10 +235,11 @@ final class PostMatchJobs
       $after = CacheStore::getSnapshot();
       $center = $after['centersByJornada'][(string) $job['jornada']] ?? null;
       $featured = is_array($center) ? ($center['featured'] ?? null) : null;
-      $completed = is_array($featured)
+      $scoreReady = is_array($featured)
         && ($featured['id'] ?? null) === ($job['matchId'] ?? null)
         && ($featured['status'] ?? '') === 'finished'
         && !empty($featured['scoreLabel']);
+      $completed = $scoreReady && self::snapshotHasFreshHighlights($after);
 
       $finalJobs = [];
       foreach (CacheStore::getPostMatchJobs() as $entry) {
@@ -198,7 +255,9 @@ final class PostMatchJobs
         }
         if ((int) ($entry['attempts'] ?? 0) >= Config::postMatchMaxRetries()) {
           $entry['status'] = 'failed';
-          $entry['lastError'] = 'Max post-match retries reached without a final score';
+          $entry['lastError'] = $scoreReady
+            ? 'Max post-match retries reached without fresh highlights'
+            : 'Max post-match retries reached without a final score';
           $finalJobs[] = $entry;
           continue;
         }
@@ -206,7 +265,9 @@ final class PostMatchJobs
           ->modify('+' . Config::postMatchRetryMinutes() . ' minutes');
         $entry['status'] = 'scheduled';
         $entry['runAt'] = $retryAt->format('Y-m-d\TH:i:s.000\Z');
-        $entry['lastError'] = 'Score still unavailable; retry scheduled';
+        $entry['lastError'] = $scoreReady
+          ? 'Highlights still unavailable; retry scheduled'
+          : 'Score still unavailable; retry scheduled';
         $finalJobs[] = $entry;
       }
       CacheStore::updatePostMatchJobs($finalJobs);

@@ -34,6 +34,7 @@ final class CacheStore
       'sourceAvailability' => [
         'rfaf' => false,
         'laPreferente' => false,
+        'beSoccer' => false,
       ],
       'competitionId' => $competition['competicion'],
       'activeJornada' => null,

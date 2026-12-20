@@ -13,7 +13,8 @@ Backend de scraping y caché persistente para datos de fútbol. Sustituye al ser
 
 - **RFAF VisCalendario** — calendario, resultados y clasificación (fuente habitual)
 - **RFAF CmpJornada** — solo el **día de la jornada**, cada hora desde el kickoff del Xerez hasta obtener marcador final (o hasta medianoche Madrid); al cerrarse la jornada con resultado, no se vuelve a consultar
-- **La Preferente** — escudos (`#filaEscudos`) y jugadores destacados
+- **La Preferente** — escudos (`#filaEscudos`)
+- **BeSoccer** — pichichi y jugadores destacados (goleador, asistente, sancionado, minutos)
 
 ## Principios
 
@@ -21,6 +22,7 @@ Backend de scraping y caché persistente para datos de fútbol. Sustituye al ser
 - Caché persistente en `data/cache/sports-cache.json`
 - Escudos/fotos en `data/assets/`
 - Cron cada **hora** (`tick.php`): scrape completo cada **12 h** (cada **4 h** en día de partido del Xerez) + CmpJornada en vivo (máx. 1 h) + jobs post-partido
+- El job post-partido sigue pendiente aunque ya exista el marcador: a kickoff + duración + 2 h se vuelve a scrapear BeSoccer para actualizar jugadores destacados
 - Actualizaciones atómicas: un scrape inválido no pisa la última caché válida
 
 ## Despliegue en redxerecista.es
